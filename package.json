@@ -1,14 +1,15 @@
 {
   "name": "chat-to-markdown-obsidian",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Obsidian plugin companion to the Chat to Markdown browser extension.",
   "main": "main.js",
   "type": "module",
   "private": true,
   "scripts": {
     "dev": "node esbuild.config.mjs",
-    "build": "node esbuild.config.mjs production",
-    "lint": "eslint ."
+    "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit"
   },
   "license": "MIT",
   "devDependencies": {

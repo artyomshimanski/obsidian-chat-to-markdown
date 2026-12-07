@@ -29,11 +29,11 @@ By hand: copy `main.js`, `manifest.json` and `styles.css` from the [latest relea
 
 ```bash
 npm install
-npm run build   # writes main.js
+npm run build   # type-checks and writes main.js
 npm run lint    # Obsidian's eslint rules
 ```
 
-The source is plain JavaScript in `src/main.js`. Releases are built by the workflow in `.github/workflows/release.yml` when a tag matching the version in `manifest.json` is pushed.
+The source is TypeScript in `src/main.ts`; `npm run build` type-checks it and bundles it into `main.js`. Releases are built by the workflow in `.github/workflows/release.yml` when a tag matching the version in `manifest.json` is pushed.
 
 ## Notes
 

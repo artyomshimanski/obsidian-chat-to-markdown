@@ -9,11 +9,37 @@
 //     under the page that shows the same.
 //
 // Nothing in the vault is changed: it only draws what the files hold.
-// Plain JavaScript; `npm run build` bundles it into main.js.
+// `npm run build` type-checks it and bundles it into main.js.
 
 import { Plugin, Component, setIcon, editorLivePreviewField } from 'obsidian';
+import type { App, TFile, MarkdownPostProcessorContext } from 'obsidian';
 import { ViewPlugin, Decoration, WidgetType } from '@codemirror/view';
+import type { DecorationSet, EditorView, ViewUpdate } from '@codemirror/view';
 import { RangeSetBuilder } from '@codemirror/state';
+
+// Obsidian's embed registry and openWithDefaultApp aren't in its public
+// typings; these are the parts used here, all of them treated as optional.
+interface EmbedContext {
+  app: App;
+  containerEl: HTMLElement;
+}
+interface EmbedRegistry {
+  registerExtension?: (ext: string, create: (context: EmbedContext, file: TFile) => Component) => void;
+  unregisterExtension?: (ext: string) => void;
+  isExtensionRegistered?: (ext: string) => boolean;
+}
+type PrivateApp = App & {
+  embedRegistry?: EmbedRegistry;
+  openWithDefaultApp?: (path: string) => unknown;
+};
+
+// What a page's measurer posts to the note.
+interface PageMessage {
+  chatToMarkdownPage: string;
+  height: unknown;
+  blank: unknown;
+}
+const isPageMessage = (data: unknown): data is PageMessage => typeof data === 'object' && data !== null && 'chatToMarkdownPage' in data;
 
 // ---- saved pages ----
 
@@ -41,7 +67,7 @@ let frameCount = 0;
 
 // Added to the page: tells the note how tall it is and whether there is
 // anything to see in it, whenever that changes.
-const measurer = (id) => `<script>(function () {
+const measurer = (id: string): string => `<script>(function () {
   var last = '';
   function size() {
     var d = document.documentElement, b = document.body;
@@ -66,24 +92,28 @@ const measurer = (id) => `<script>(function () {
 })();</` + `script>`;
 
 // The page's own HTML with the measurer at its end.
-function framedPage(html, id) {
+function framedPage(html: string, id: string): string {
   const at = html.search(/<\/body\s*>/i);
   return at === -1 ? html + measurer(id) : html.slice(0, at) + measurer(id) + html.slice(at);
 }
 
-const pageTitle = (file) => file.basename.match(SAVED_NAME)?.[1] ?? file.basename;
+const pageTitle = (file: TFile): string => file.basename.match(SAVED_NAME)?.[1] ?? file.basename;
 
 class PageEmbed extends Component {
-  constructor(context, file, plugin) {
+  app: PrivateApp;
+  containerEl: HTMLElement;
+  file: TFile;
+
+  constructor(context: EmbedContext, file: TFile) {
     super();
     this.app = context.app;
     this.containerEl = context.containerEl;
     this.file = file;
-    this.plugin = plugin;
   }
 
-  async loadFile() {
-    let html = null;
+  // Called by Obsidian when the embed is drawn.
+  async loadFile(): Promise<void> {
+    let html: string | null = null;
     try {
       html = await this.app.vault.cachedRead(this.file);
     } catch (e) {
@@ -95,13 +125,13 @@ class PageEmbed extends Component {
     this.page(html);
   }
 
-  open() {
+  open(): void {
     if (typeof this.app.openWithDefaultApp === 'function') this.app.openWithDefaultApp(this.file.path);
-    else this.app.workspace.openLinkText(this.file.path, '', false);
+    else void this.app.workspace.openLinkText(this.file.path, '', false);
   }
 
   // Obsidian's own card for a file it can't show.
-  card() {
+  card(): void {
     const el = this.containerEl;
     el.empty();
     el.addClasses(['file-embed', 'mod-generic']);
@@ -114,7 +144,7 @@ class PageEmbed extends Component {
     });
   }
 
-  page(html) {
+  page(html: string): void {
     const el = this.containerEl;
     el.empty();
     el.removeClasses(['file-embed', 'mod-generic']);
@@ -132,7 +162,7 @@ class PageEmbed extends Component {
     });
 
     const frame = el.createEl('iframe', { cls: 'ctm-page-frame', attr: { sandbox: SANDBOX, title: pageTitle(this.file), loading: 'lazy' } });
-    const setHeight = (px) => frame.setCssProps({ '--ctm-frame-height': `${px}px` });
+    const setHeight = (px: number) => frame.setCssProps({ '--ctm-frame-height': `${px}px` });
     setHeight(START_HEIGHT);
     let resizes = 0;
     // Blank until the page says otherwise (one that never runs says nothing).
@@ -146,11 +176,12 @@ class PageEmbed extends Component {
     };
     // The note's own window: a note in a pop-out window has its own.
     const win = el.win ?? window;
-    this.registerDomEvent(win, 'message', (e) => {
-      if (e.source !== frame.contentWindow || e.data?.chatToMarkdownPage !== id) return;
+    this.registerDomEvent(win, 'message', (e: MessageEvent) => {
+      const data: unknown = e.data;
+      if (e.source !== frame.contentWindow || !isPageMessage(data) || data.chatToMarkdownPage !== id) return;
       if (++resizes > MAX_RESIZES) return;
-      blank = Boolean(e.data.blank);
-      setHeight(Math.max(MIN_HEIGHT, Math.min(Number(e.data.height) || 0, MAX_HEIGHT)));
+      blank = Boolean(data.blank);
+      setHeight(Math.max(MIN_HEIGHT, Math.min(Number(data.height) || 0, MAX_HEIGHT)));
       settle();
     });
     const timer = win.setTimeout(() => {
@@ -162,34 +193,39 @@ class PageEmbed extends Component {
     // A click inside the note around the page must not open the file.
     this.registerDomEvent(el, 'click', (e) => e.stopPropagation());
   }
-}
 
-// A page that drew nothing says so, and its text version (an interactive
-// answer has one, right below) is opened in its place.
-PageEmbed.prototype.nothingDrawn = function (el) {
-  if (el.querySelector('.ctm-page-note')) return;
-  const note = el.createDiv({ cls: 'ctm-page-note' });
-  note.appendText('This page drew nothing here. ');
-  const link = note.createEl('a', { text: 'Open it in your browser', href: '#' });
-  this.registerDomEvent(link, 'click', (e) => {
-    e.preventDefault();
-    this.open();
-  });
-  note.appendText(', or save its chat again with the extension to renew the page.');
-  let section = el.closest('.markdown-preview-sizer > div');
-  for (let i = 0; section && i < 4; i++) {
-    section = section.nextElementSibling;
-    const toggle = section?.querySelector('.ctm-text-toggle');
-    if (!toggle) continue;
-    if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
-    break;
+  // A page that drew nothing says so, and its text version (an interactive
+  // answer has one, right below) is opened in its place.
+  nothingDrawn(el: HTMLElement): void {
+    if (el.querySelector('.ctm-page-note')) return;
+    const note = el.createDiv({ cls: 'ctm-page-note' });
+    note.appendText('This page drew nothing here. ');
+    const link = note.createEl('a', { text: 'Open it in your browser', href: '#' });
+    this.registerDomEvent(link, 'click', (e) => {
+      e.preventDefault();
+      this.open();
+    });
+    note.appendText(', or save its chat again with the extension to renew the page.');
+    let section = el.closest('.markdown-preview-sizer > div');
+    for (let i = 0; section && i < 4; i++) {
+      section = section.nextElementSibling;
+      const toggle = section?.querySelector<HTMLElement>('.ctm-text-toggle');
+      if (!toggle) continue;
+      if (toggle.getAttribute('aria-expanded') !== 'true') toggle.click();
+      break;
+    }
   }
-};
+}
 
 // ---- the sync markers, while editing ----
 
 // A line that is one of the extension's markers, and what to show for it.
-const MARKERS = [
+interface Marker {
+  test: RegExp;
+  kind: string;
+  text: string;
+}
+const MARKERS: Marker[] = [
   { test: /^<!-- chattomarkdown:start\b.*-->\s*$/, kind: 'start', text: 'Saved chat · kept up to date by Chat to Markdown · your own notes go above or below' },
   { test: /^<!-- chattomarkdown:end -->\s*$/, kind: 'end', text: 'End of the saved chat' },
   { test: /^<!-- chattomarkdown:daily:start -->\s*$/, kind: 'start', text: 'AI chats of the day · kept up to date by Chat to Markdown' },
@@ -199,28 +235,30 @@ const MARKERS = [
   { test: /^%%ctm:text%%\s*$/, kind: 'text', text: 'Text version of the answer above' },
   { test: /^%%\/ctm:text%%\s*$/, kind: 'text-end', text: 'End of the text version' },
 ];
-const markerOf = (line) => (line.length > 300 || (line[0] !== '<' && line[0] !== '%') ? null : MARKERS.find((m) => m.test.test(line)) ?? null);
+const markerOf = (line: string): Marker | null => (line.length > 300 || (line[0] !== '<' && line[0] !== '%') ? null : MARKERS.find((m) => m.test.test(line)) ?? null);
 
 class MarkerLabel extends WidgetType {
-  constructor(marker) {
+  marker: Marker;
+
+  constructor(marker: Marker) {
     super();
     this.marker = marker;
   }
-  eq(other) {
+  eq(other: MarkerLabel): boolean {
     return other.marker === this.marker;
   }
-  toDOM() {
+  toDOM(): HTMLElement {
     return createSpan({ cls: ['ctm-marker', `ctm-marker-${this.marker.kind}`], text: this.marker.text });
   }
-  ignoreEvent() {
+  ignoreEvent(): boolean {
     return false;
   }
 }
 
 // Each marker line in view becomes its label, unless the cursor is on it
 // (then it is the text it is, to be edited or removed like any other).
-function markerDecorations(view) {
-  const builder = new RangeSetBuilder();
+function markerDecorations(view: EditorView): DecorationSet {
+  const builder = new RangeSetBuilder<Decoration>();
   if (!view.state.field(editorLivePreviewField, false)) return builder.finish();
   const { doc, selection } = view.state;
   for (const { from, to } of view.visibleRanges) {
@@ -238,10 +276,12 @@ function markerDecorations(view) {
 
 const markerLabels = ViewPlugin.fromClass(
   class {
-    constructor(view) {
+    decorations: DecorationSet;
+
+    constructor(view: EditorView) {
       this.decorations = markerDecorations(view);
     }
-    update(update) {
+    update(update: ViewUpdate): void {
       if (update.docChanged || update.viewportChanged || update.selectionSet || update.startState.field(editorLivePreviewField, false) !== update.state.field(editorLivePreviewField, false)) {
         this.decorations = markerDecorations(update.view);
       }
@@ -254,10 +294,10 @@ const markerLabels = ViewPlugin.fromClass(
 
 // The lines of a note that lie inside a text version: [[first, last]], the
 // marker lines included.
-function textVersionRanges(lines) {
-  const ranges = [];
+function textVersionRanges(lines: string[]): Array<[number, number]> {
+  const ranges: Array<[number, number]> = [];
   let start = -1;
-  let fence = null;
+  let fence: string | null = null;
   for (let i = 0; i < lines.length; i++) {
     const mark = lines[i].match(/^\s*(`{3,}|~{3,})/)?.[1];
     if (mark) {
@@ -277,12 +317,12 @@ function textVersionRanges(lines) {
 
 // The text versions the reader opened: "<view>:<which one in the note>".
 // Sections are drawn as they scroll into view, so one drawn later asks here.
-const openTexts = new Set();
+const openTexts = new Set<string>();
 
 // A section of the reading view that belongs to a text version is folded;
 // the one its opening marker stands in carries the switch. Only when the
 // page before it is there to be shown in its place.
-function foldTextVersion(el, ctx) {
+function foldTextVersion(el: HTMLElement, ctx: MarkdownPostProcessorContext): void {
   const info = ctx.getSectionInfo(el);
   if (!info) return;
   const lines = info.text.split('\n');
@@ -300,7 +340,7 @@ function foldTextVersion(el, ctx) {
   el.toggleClass('ctm-text-open', openTexts.has(key));
   if (info.lineStart !== first) return;
   const toggle = el.createEl('button', { cls: 'ctm-text-toggle', attr: { type: 'button' } });
-  const show = (open) => {
+  const show = (open: boolean) => {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setText(open ? 'Hide the text version' : 'Show the text version of this answer');
   };
@@ -310,7 +350,7 @@ function foldTextVersion(el, ctx) {
     if (open) openTexts.add(key);
     else openTexts.delete(key);
     show(open);
-    for (const section of toggle.ownerDocument.querySelectorAll('.ctm-text-version')) {
+    for (const section of toggle.ownerDocument.querySelectorAll<HTMLElement>('.ctm-text-version')) {
       if (section.dataset.ctmText === key) section.toggleClass('ctm-text-open', open);
     }
   });
@@ -319,16 +359,18 @@ function foldTextVersion(el, ctx) {
 // ---- the plugin ----
 
 export default class ChatToMarkdownPlugin extends Plugin {
-  onload() {
+  registered: string[] = [];
+
+  onload(): void {
     // Embeds of file types Obsidian doesn't show are drawn by whoever
     // registers for them; not part of the public API, so asked for carefully.
-    const registry = this.app.embedRegistry;
+    const registry = (this.app as PrivateApp).embedRegistry;
     this.registered = [];
     if (registry?.registerExtension && registry.isExtensionRegistered) {
       for (const ext of PAGE_EXTENSIONS) {
         // Another plugin shows HTML files already: left to it.
         if (registry.isExtensionRegistered(ext)) continue;
-        registry.registerExtension(ext, (context, file) => new PageEmbed(context, file, this));
+        registry.registerExtension(ext, (context, file) => new PageEmbed(context, file));
         this.registered.push(ext);
       }
     }
@@ -339,8 +381,8 @@ export default class ChatToMarkdownPlugin extends Plugin {
     this.registerMarkdownPostProcessor(foldTextVersion);
   }
 
-  onunload() {
-    const registry = this.app.embedRegistry;
-    for (const ext of this.registered ?? []) registry?.unregisterExtension?.(ext);
+  onunload(): void {
+    const registry = (this.app as PrivateApp).embedRegistry;
+    for (const ext of this.registered) registry?.unregisterExtension?.(ext);
   }
 }
