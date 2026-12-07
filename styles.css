@@ -1,0 +1,107 @@
+/* Chat to Markdown for Obsidian. Colours and sizes are the theme's own. */
+
+/* ---- a saved page, running in the note ---- */
+
+.internal-embed.ctm-page {
+  display: block;
+  margin: var(--size-4-3) 0;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-m);
+  overflow: hidden;
+  background: var(--background-primary);
+}
+
+.ctm-page-head {
+  display: flex;
+  align-items: center;
+  gap: var(--size-4-2);
+  padding: var(--size-2-2) var(--size-2-2) var(--size-2-2) var(--size-4-3);
+  border-bottom: 1px solid var(--background-modifier-border);
+  background: var(--background-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  line-height: 1.3;
+}
+
+.ctm-page-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: var(--font-medium);
+}
+
+.ctm-page-head .ctm-page-open {
+  flex: none;
+  padding: var(--size-2-2);
+}
+
+.ctm-page-frame {
+  display: block;
+  width: 100%;
+  height: var(--ctm-frame-height, 360px);
+  border: 0;
+  background: transparent;
+}
+
+.ctm-page-empty .ctm-page-frame {
+  display: none;
+}
+
+.ctm-page-note {
+  padding: var(--size-4-2) var(--size-4-3);
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+/* ---- the sync markers, in Live Preview ---- */
+
+.ctm-marker {
+  color: var(--text-faint);
+  font-family: var(--font-interface);
+  font-size: var(--font-smallest);
+  letter-spacing: 0.01em;
+  user-select: none;
+}
+
+/* ---- the text version of an interactive answer, in reading view ---- */
+
+.ctm-text-version > :not(.ctm-text-toggle) {
+  display: none;
+}
+
+.ctm-text-version.ctm-text-open > * {
+  display: revert;
+}
+
+.ctm-text-version {
+  margin: 0;
+}
+
+.ctm-text-toggle {
+  margin: 0 0 var(--size-4-2);
+  padding: var(--size-2-1) var(--size-4-2);
+  height: auto;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+  box-shadow: none;
+  background: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  border-radius: var(--radius-s);
+  cursor: pointer;
+}
+
+.ctm-text-toggle:hover {
+  color: var(--text-normal);
+}
+
+@media print {
+  /* On paper the page can't run: the text version stands in for it. */
+  .ctm-text-version > :not(.ctm-text-toggle) {
+    display: revert;
+  }
+  .ctm-text-toggle {
+    display: none;
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "chat-to-markdown",
+  "name": "Chat to Markdown",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Run the pages the Chat to Markdown browser extension saves with AI chats (interactive answers, artifacts, dashboards) inside your notes, and show its sync markers as quiet labels while you edit.",
+  "author": "Artyom Shimanski",
+  "authorUrl": "https://chattomarkdown.com",
+  "isDesktopOnly": false
+}
