@@ -10,7 +10,7 @@ Nothing in the vault is changed: the plugin only draws what the files hold. Swit
 
 ## How a page runs
 
-A saved page is other people's code (an AI wrote it), so it runs in a sandboxed frame with scripts and nothing else: no access to the vault, to Obsidian, to storage or to the note around it, and no way to navigate the app.
+A saved page is other people's code (an AI wrote it), so it runs in a sandboxed frame without `allow-same-origin` or top navigation (`allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox`). Its scripts, forms and dialogs work, and links open in your browser, but the page gets an opaque origin: no access to the vault, to Obsidian, to storage or to the note around it, and no way to navigate the app.
 
 ## Disclosures
 

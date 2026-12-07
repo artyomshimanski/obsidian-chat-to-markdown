@@ -49,9 +49,9 @@ const PAGE_MARK = /<meta\s+name=["']chattomarkdown-widget["']/i;
 // "Todo c9629b2a.html": the name, then the hash the extension adds.
 const SAVED_NAME = /^(.*\S)\s+[0-9a-f]{8}$/;
 const PAGE_EXTENSIONS = ['html', 'htm'];
-// The page runs with scripts and nothing else of the app: no same origin
-// (so no vault, no storage, no way to the note around it), no top
-// navigation. Links it opens leave through Obsidian like any other.
+// The page's scripts, forms, dialogs and links work, but it gets nothing of
+// the app: no same origin (so no vault, no storage, no way to the note around
+// it), no top navigation. Links it opens leave through Obsidian like any other.
 const SANDBOX = 'allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox';
 const MIN_HEIGHT = 120;
 const START_HEIGHT = 360;
