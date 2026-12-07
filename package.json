@@ -1,6 +1,6 @@
 {
   "name": "chat-to-markdown-obsidian",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "Obsidian plugin companion to the Chat to Markdown browser extension.",
   "main": "main.js",
   "type": "module",

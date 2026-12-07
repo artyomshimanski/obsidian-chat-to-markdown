@@ -58,9 +58,9 @@ const START_HEIGHT = 360;
 // As tall as the page is; the cap only stops one that never settles.
 const MAX_HEIGHT = 30000;
 const MAX_RESIZES = 200;
-// A page with nothing to see after this long has drawn nothing (its scripts
-// didn't load, or it was saved by a version of the extension that couldn't
-// run it).
+// A page with nothing to see after this long on screen has drawn nothing
+// (its scripts didn't load, or it was saved by a version of the extension
+// that couldn't run it).
 const EMPTY_AFTER_MS = 6000;
 
 let frameCount = 0;
@@ -184,11 +184,28 @@ class PageEmbed extends Component {
       setHeight(Math.max(MIN_HEIGHT, Math.min(Number(data.height) || 0, MAX_HEIGHT)));
       settle();
     });
-    const timer = win.setTimeout(() => {
-      waited = true;
-      settle();
-    }, EMPTY_AFTER_MS);
-    this.register(() => win.clearTimeout(timer));
+    // Only time on screen counts. A frame loads lazily, so one that is
+    // hidden (the editor's copy while the note is in reading view) or off
+    // screen hasn't run yet, and isn't judged until it has been seen.
+    let timer = 0;
+    const seen = new (win as Window & typeof globalThis).IntersectionObserver((entries) => {
+      if (waited) return;
+      const visible = entries.some((entry) => entry.isIntersecting);
+      win.clearTimeout(timer);
+      timer = 0;
+      if (visible) {
+        timer = win.setTimeout(() => {
+          waited = true;
+          seen.disconnect();
+          settle();
+        }, EMPTY_AFTER_MS);
+      }
+    });
+    seen.observe(frame);
+    this.register(() => {
+      seen.disconnect();
+      win.clearTimeout(timer);
+    });
     frame.srcdoc = framedPage(html, id);
     // A click inside the note around the page must not open the file.
     this.registerDomEvent(el, 'click', (e) => e.stopPropagation());
@@ -315,7 +332,8 @@ function textVersionRanges(lines: string[]): Array<[number, number]> {
   return ranges;
 }
 
-// The text versions the reader opened: "<view>:<which one in the note>".
+// The text versions the reader opened: "<view>:<note>:<which one in it>"
+// (a view keeps its id from one note to the next).
 // Sections are drawn as they scroll into view, so one drawn later asks here.
 const openTexts = new Set<string>();
 
@@ -334,7 +352,7 @@ function foldTextVersion(el: HTMLElement, ctx: MarkdownPostProcessorContext): vo
   let above = first - 1;
   while (above >= 0 && !lines[above].trim()) above--;
   if (above < 0 || !/^!\[\[[^\]\n]+\.html?(?:\|[^\]\n]*)?\]\]\s*$/i.test(lines[above])) return;
-  const key = `${ctx.docId}:${index}`;
+  const key = `${ctx.docId}:${ctx.sourcePath}:${index}`;
   el.addClass('ctm-text-version');
   el.dataset.ctmText = key;
   el.toggleClass('ctm-text-open', openTexts.has(key));
