@@ -188,7 +188,10 @@ class PageEmbed extends Component {
     // hidden (the editor's copy while the note is in reading view) or off
     // screen hasn't run yet, and isn't judged until it has been seen.
     let timer = 0;
-    const seen = new (win as Window & typeof globalThis).IntersectionObserver((entries) => {
+    // The note's window has its own IntersectionObserver (a pop-out window's
+    // root is its own document); the DOM typings don't list it on Window.
+    const NoteObserver = (win as unknown as { IntersectionObserver: typeof IntersectionObserver }).IntersectionObserver;
+    const seen = new NoteObserver((entries) => {
       if (waited) return;
       const visible = entries.some((entry) => entry.isIntersecting);
       win.clearTimeout(timer);
